@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kurtarma Oyunu – Kahve Teklifi ☕</title>
+<style>
+  :root{
+    --bg1:#ffe6ec; --bg2:#fff8f2; --accent:#c7426b;
+  }
+  html,body{
+    margin:0;padding:0;height:100%;background:linear-gradient(135deg,var(--bg1),var(--bg2));
+    font-family:Inter,Arial,sans-serif; display:flex; flex-direction:column; align-items:center;
+    -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; user-select:none;
+  }
+  #startScreen{
+    position:fixed; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center;
+    background:linear-gradient(135deg,#ffdee7,#fff0f6); z-index:20; text-align:center; padding:20px;
+  }
+  #startScreen h1{color:var(--accent); font-size:34px; margin:0 0 8px;}
+  #startScreen p{color:#6b4050; margin:0 0 18px; max-width:420px;}
+  #startBtn{ background:#ff77a9; color:white; border:none; padding:14px 22px; border-radius:12px; font-size:18px; cursor:pointer; }
+  #startBtn:hover{ filter:brightness(.96); }
+
+  h2 { margin:18px 0 6px; color:var(--accent); }
+  p.lead { margin:4px 0 12px; color:#6b4050; }
+
+  canvas#game { background:#fce4ec; border-radius:12px; box-shadow:0 8px 30px rgba(0,0,0,0.12); image-rendering:pixelated; }
+  #ui { width:92%; max-width:760px; display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:10px; }
+  #info { color:#5b3b45; font-size:14px; }
+
+  /* final box */
+  #messageBox{
+    display:none; background:white; padding:18px; border-radius:12px; margin-top:16px;
+    width:90%; max-width:520px; box-shadow:0 8px 30px rgba(0,0,0,0.12); text-align:center;
+  }
+  .btn{ background:#ff7ea8; color:white; border:none; padding:12px 16px; border-radius:10px; cursor:pointer; font-weight:700; margin:8px; }
+  .btn.secondary{ background:#ffd1d1; color:#b84c4c; }
+
+  /* hearts decor */
+  .heart{ position:fixed; bottom:-20px; font-size:18px; opacity:.85; pointer-events:none; z-index:5; }
+  @media (max-width:480px){
+    canvas#game{ width:96%; height:auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Start Screen -->
+<div id="startScreen" role="dialog" aria-modal="true">
+  <h1>Bir Prenses Tehlikede 👑</h1>
+  <p>Gölge yaratıkları prensesi pembe diyara hapsetti. Kahramanımız onu kurtarmalı — sonunda sürpriz bir teklif olabilir ☕💞</p>
+  <button id="startBtn">Görevi Başlat 🚀</button>
+</div>
+
+<h2>Kahramanı prensesine kavuştur! 💖</h2>
+<p class="lead">Zıplamak için <strong>Boşluk</strong> veya ekrana dokun — amacı: prensese ulaşmak.</p>
+
+<div style="display:flex;flex-direction:column;align-items:center;width:100%">
+  <canvas id="game" width="820" height="340"></canvas>
+  <div id="ui">
+    <div id="info">Prenses uzaklık: <span id="dist">—</span></div>
+    <div id="info">Engel sayısı: <span id="obsCount">0</span></div>
+  </div>
+
+  <!-- Final box -->
+  <div id="messageBox" aria-live="polite">
+    <h2 id="finalTitle" style="color:var(--accent)">Kahraman prensesi kurtardı! 👑💖</h2>
+
+    <!-- Final mini-canvas for side-by-side scene -->
+    <canvas id="finalCanvas" width="420" height="180" style="image-rendering:pixelated; margin-top:8px; border-radius:8px; background:#fff6fb;"></canvas>
+
+    <p id="finalText" style="margin-top:12px;">
+      Prenses: “Beni kurtardığın için minnettarım... Peki gerçek hayatta benimle kahve içmek ister misin?” ☕💞
+    </p>
+
+    <div style="margin-top:10px;">
+      <button class="btn" id="acceptBtn">Evet, çok isterim ❤️</button>
+      <button class="btn secondary" id="declineBtn">Belki başka zaman 😊</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ===========================
+   PALETTE & SPRITES (16x16)
+   =========================== */
+const palette = {
+  R:'#d7263d', B:'#2b7abf', L:'#ffd166', S:'#ffd9b3',
+  K:'#111111', P:'#3b82c4', Y:'#ffd966', W:'#ffffff'
+};
+
+/* hero sprite (16x16) */
+const heroPattern = [
+"................",
+"......KKKK......",
+".....KRRRRK.....",
+"....KRBBBBRK....",
+"...KRBBBBBBK....",
+"...KRBBLBBRK....",
+"...KRRLLRRRK....",
+"....KRRRRRK.....",
+"....KRBSSBRK....",
+"...KKSSSSSKK....",
+"...KSSSSSSSK....",
+"...KSS..SSSK....",
+"....KSSSSSK.....",
+"....KSSSSK......",
+".....KKKKK......",
+"................"
+];
+
+/* princess frames A & B for simple talk animation */
+const princessA = [
+"................",
+".......KKK......",
+"......KYYYK.....",
+".....KYYYYK.....",
+".....KPYPPK.....",
+"....KPPPPPK.....",
+"....KPPPPPK.....",
+"....KPPPPPK.....",
+"...KKPPPPKK.....",
+"...KPPPPPPK.....",
+"...KPPPPPPK.....",
+"....KPPPPK......",
+"....KPPPK.......",
+".....KKK........",
+"................",
+"................"
+];
+const princessB = [
+"................",
+".......KKK......",
+"......KYYYK.....",
+".....KYYYYK.....",
+".....KPYPPK.....",
+"....KPPPPPK.....",
+"....KPPWPPK.....",
+"....KPPPWPK.....",
+"...KKPPPPKK.....",
+"...KPPPPPPK.....",
+"...KPPPPPPK.....",
+"....KPPPPK......",
+"....KPPPK.......",
+".....KKK........",
+"................",
+"................"
+];
+
+/* Helper: draw sprite (pattern array) at x,y with scale s */
+function drawSprite(ctx, pattern, x, y, s){
+  for(let r=0; r<pattern.length; r++){
+    const row = pattern[r];
+    for(let c=0; c<row.length; c++){
+      const ch = row[c];
+      if(ch === '.') continue;
+      ctx.fillStyle = palette[ch] || '#000';
+      ctx.fillRect(x + c*s, y + r*s, s, s);
+    }
+  }
+}
+
+/* ===========================
+   GAME CANVAS SETUP
+   =========================== */
+const gameCanvas = document.getElementById('game');
+const ctx = gameCanvas.getContext('2d');
+const W = gameCanvas.width;
+const H = gameCanvas.height;
+
+/* world settings — hero fixed, world moves left */
+const hero = {
+  x: 80,           // fixed screen x
+  y: 220,
+  w: 16 * 3,
+  h: 16 * 3,
+  vy: 0,
+  jumping: false,
+  scale: 3
+};
+
+let worldX = 0;           // how far world has scrolled (for positioning)
+let worldSpeed = 2.5;       // base world scroll per frame (game pacing)
+let obstacleTimer = 0;
+let obstacleInterval = 120; // frames between obstacles (increased => longer game)
+let obstacles = [];       // {x: world-space, y, w, h}
+let gameStarted = false;
+let gameOver = false;
+let reached = false;
+let frame = 0;
+let princessWorldX = 1600; // princess position in world coordinates (farther => longer)
+const gravity = 0.7;
+const jumpPower = -14;
+
+/* UI refs */
+const distEl = document.getElementById('dist');
+const obsCountEl = document.getElementById('obsCount');
+
+/* start button */
+document.getElementById('startBtn').addEventListener('click', ()=>{
+  document.getElementById('startScreen').style.display = 'none';
+  gameStarted = true;
+});
+
+/* spawn obstacle at world position (relative to worldX) */
+function spawnObstacle(){
+  // place obstacle ahead in world coords: worldX + canvas width + offset
+  const spawnX = worldX + W + 40;
+  const h = 16 + Math.floor(Math.random()*10); // smaller obstacles
+  obstacles.push({ x: spawnX, y: 280 - h, w: 26, h: h });
+}
+
+/* update & render loop */
+function loop(){
+  // clear
+  ctx.clearRect(0,0,W,H);
+
+  // background (simple parallax)
+  drawBackground();
+
+  // ground
+  ctx.fillStyle = "#f4d6de";
+  ctx.fillRect(0, 280, W, 40);
+
+  // move world only if started and not reached
+  if(gameStarted && !reached && !gameOver){
+    worldX += worldSpeed;   // world advances, which visually moves items left
+    frame++;
+    obstacleTimer++;
+  }
+
+  // spawn obstacles based on interval
+  if(obstacleTimer >= obstacleInterval && gameStarted && !reached){
+    obstacleTimer = 0;
+    spawnObstacle();
+  }
+
+  // draw princess (world-space position minus worldX to get screen pos)
+  const princessScreenX = princessWorldX - worldX;
+  const princessFrame = (Math.floor(frame / 20) % 2 === 0) ? princessA : princessB;
+  drawSprite(ctx, princessFrame, Math.round(princessScreenX), 195, hero.scale*2);
+
+  // draw obstacles
+  ctx.fillStyle = "#b71c46";
+  for(let i = obstacles.length - 1; i >= 0; i--){
+    const o = obstacles[i];
+    const sx = Math.round(o.x - worldX); // screen x
+    ctx.fillRect(sx, o.y, o.w, o.h);
+
+    // remove if off left
+    if(sx + o.w < -50) {
+      obstacles.splice(i,1);
+      continue;
+    }
+
+    // collision test (hero vs obstacle)
+    if(rectIntersect(hero.x, hero.y, hero.w, hero.h, sx, o.y, o.w, o.h)){
+      gameOver = true;
+      setTimeout(()=> { alert("Olamaz! Kahraman düştü — yeniden deneyelim 😊"); location.reload(); }, 50);
+      return;
+    }
+  }
+
+  // hero shadow
+  ctx.fillStyle = "rgba(0,0,0,0.18)";
+  ctx.fillRect(hero.x + 4, hero.y + hero.h + 4, hero.w - 6, 6);
+
+  // draw hero (fixed on screen)
+  drawSprite(ctx, heroPattern, hero.x, hero.y, hero.scale);
+
+  // physics for hero jump
+  if(hero.jumping){
+    hero.vy += gravity;
+    hero.y += hero.vy;
+    if(hero.y >= 220){
+      hero.y = 220; hero.jumping = false; hero.vy = 0;
+    }
+  }
+
+  // check reached princess (based on worldX)
+  if(worldX + (W * 0) >= princessWorldX - hero.x - hero.w/2 || (princessScreenX - hero.x) <= hero.w + 8){
+    // reached
+    if(!reached){
+      reached = true;
+      // small delay so final position aligns
+      setTimeout(showFinalScene, 300);
+    }
+  }
+
+  // adjust UI
+  const remaining = Math.max(0, Math.round((princessWorldX - worldX - hero.x) / 10));
+  distEl.innerText = `${remaining} birim`;
+  obsCountEl.innerText = obstacles.length;
+
+  requestAnimationFrame(loop);
+}
+
+/* start game loop */
+requestAnimationFrame(loop);
+
+/* input: space or touch */
+function jump(){
+  if(!gameStarted || gameOver || reached) return;
+  if(!hero.jumping){
+    hero.jumping = true;
+    hero.vy = jumpPower;
+  }
+}
+document.addEventListener('keydown', (e)=> { if(e.code === 'Space'){ e.preventDefault(); jump(); } });
+gameCanvas.addEventListener('pointerdown', (e)=> { e.preventDefault(); jump(); });
+
+/* rect intersection helper */
+function rectIntersect(x1,y1,w1,h1,x2,y2,w2,h2){
+  return !(x1+w1 < x2 || x1 > x2+w2 || y1+h1 < y2 || y1 > y2+h2);
+}
+
+/* draw background with parallax clouds */
+function drawBackground(){
+  // sky gradient already via body; draw soft clouds
+  ctx.fillStyle = "#ffdce5";
+  ctx.fillRect(0,0,W,120);
+
+  // fake parallax moving shapes based on worldX
+  const cloudSpeed = 0.4;
+  for(let i=0;i<6;i++){
+    const cx = ((-worldX * cloudSpeed) + i*180) % (W + 220) - 110;
+    ctx.fillStyle = "rgba(255,244,250,0.95)";
+    ctx.fillRect(cx, 40 + (i%2)*10, 110, 22);
+  }
+}
+
+/* ===========================
+   FINAL SCENE (hero + princess side-by-side + coffee cup)
+   =========================== */
+const messageBox = document.getElementById('messageBox');
+const finalCanvas = document.getElementById('finalCanvas');
+const fctx = finalCanvas.getContext('2d');
+
+function showFinalScene(){
+  // stop world movement
+  gameStarted = false;
+
+  // show UI box
+  messageBox.style.display = 'block';
+
+  // draw final scene animation
+  let t = 0;
+  let cupY = 120;
+  const heroX = 40, heroY = 60;
+  const princessXFinal = 240, princessYFinal = 48;
+  const s = 4; // final scale for clearer sprites
+
+  function drawFinalFrame(){
+    fctx.clearRect(0,0,finalCanvas.width,finalCanvas.height);
+
+    // background
+    fctx.fillStyle = "#fff6fb";
+    fctx.fillRect(0,0,finalCanvas.width,finalCanvas.height);
+
+    // small floor
+    fctx.fillStyle = "#f4d6de";
+    fctx.fillRect(0,130,finalCanvas.width,20);
+
+    // hero (slightly offset)
+    drawSprite(fctx, heroPattern, heroX, heroY, s);
+
+    // princess smiling frame toggle
+    const fsprite = (Math.floor(t/25) % 2 === 0) ? princessA : princessB;
+    drawSprite(fctx, fsprite, princessXFinal, princessYFinal, s);
+
+    // small hearts between them
+    if(t % 40 < 20){
+      fctx.font = "18px Arial";
+      fctx.fillStyle = "#e85f8a";
+      fctx.fillText("❤️", 180, 90);
+    }
+
+    // coffee cup simple pixel-style (draw using rectangles)
+    // cup body
+    fctx.fillStyle = "#6f3b3b";
+    fctx.fillRect(190, cupY, 30, 20);
+    // cup inner
+    fctx.fillStyle = "#fff";
+    fctx.fillRect(192, cupY+4, 26, 12);
+    // handle
+    fctx.strokeStyle = "#6f3b3b";
+    fctx.lineWidth = 3;
+    fctx.beginPath();
+    fctx.arc(224, cupY+10, 6, -0.5, 0.5);
+    fctx.stroke();
+
+    // steam rising
+    fctx.strokeStyle = "rgba(0,0,0,0.12)";
+    fctx.lineWidth = 1;
+    fctx.beginPath();
+    fctx.moveTo(200, cupY-4);
+    fctx.quadraticCurveTo(204, cupY-12, 208, cupY-4);
+    fctx.stroke();
+
+    // floating effect: cupY moves up a bit then loops
+    cupY -= 0.35;
+    if(cupY < 86) cupY = 120;
+
+    t++;
+    if(t < 2000) requestAnimationFrame(drawFinalFrame);
+  }
+  drawFinalFrame();
+}
+
+/* accept/decline button behaviors */
+document.getElementById('acceptBtn').addEventListener('click', ()=>{
+  document.getElementById('finalTitle').innerText = "Harika! ☕💖";
+  document.getElementById('finalText').innerText = "O zaman bir gün belirleyelim — bana uygun bir tarih/saat söyle, planlayalım 💞";
+  // hide buttons after click
+  document.getElementById('acceptBtn').style.display = 'none';
+  document.getElementById('declineBtn').style.display = 'none';
+});
+
+document.getElementById('declineBtn').addEventListener('click', ()=>{
+  document.getElementById('finalTitle').innerText = "Anladım 😊";
+  document.getElementById('finalText').innerText = "Teşekkürler — yine de harika bir oyun oynadın! Belki başka zaman.";
+  document.getElementById('acceptBtn').style.display = 'none';
+  document.getElementById('declineBtn').style.display = 'none';
+});
+
+/* small decorative hearts rising on page */
+function spawnHeart(){
+  const d = document.createElement('div');
+  d.className = 'heart';
+  d.textContent = '💗';
+  d.style.left = Math.random()*85 + 'vw';
+  document.body.appendChild(d);
+  const len = 4500 + Math.random()*2500;
+  d.animate([{transform:'translateY(0)', opacity:0.9},{transform:'translateY(-120vh)', opacity:0}], {duration:len, easing:'linear'});
+  setTimeout(()=> d.remove(), 5000);
+}
+setInterval(spawnHeart, 1200);
+
+</script>
+</body>
+</html>
